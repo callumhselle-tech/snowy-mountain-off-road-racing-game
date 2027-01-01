@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Whiteout Ridge</title>
-<meta name="claude:search" content="A 3D off-road racing game set in snowy mountains at sunset. The player drives a 4x4 truck against five computer rivals around a mountain loop with jumps, drifts, deep snow, a mirror-like frozen lake and a boost meter. Works with keyboard, gamepad or touch. Also: snow rally, car racing, arcade driving game.">
+<meta name="claude:search" content="A 3D off-road racing game set in snowy mountains at sunset. The player drives a 4x4 truck against five computer rivals around a mountain loop with jumps, drifts, deep snow, a mirror-like frozen lake, snow monsters that attack the rivals, teleport holes and a boost meter. Works with keyboard, gamepad or touch. Also: snow rally, car racing, arcade driving game.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;1,800&display=swap">
 <style>
@@ -31,6 +31,12 @@ legend{padding:0 0 6px;font-size:17px}
 .go:hover{background:#ff6238}
 .keys{font-size:17px;margin-top:16px;display:flex;flex-wrap:wrap;gap:4px 18px}
 kbd{font:inherit;background:#ffffff2e;border-radius:3px;padding:0 7px}
+#flash{position:fixed;inset:0;background:#cfc4ff;opacity:0;pointer-events:none}
+.bars{position:fixed;inset:0;pointer-events:none}
+.bars::before,.bars::after{content:'';position:absolute;left:0;right:0;height:9%;background:#0b1120;transition:transform .35s}
+.bars::before{top:0;transform:translateY(-101%)}.bars::after{bottom:0;transform:translateY(101%)}
+.watch .bars::before,.watch .bars::after{transform:none}
+.watch #touch,.watch #dash{opacity:.25}
 #hud{position:fixed;inset:0;pointer-events:none;text-shadow:0 1px 6px #16233f99}
 #hud>*{position:absolute}
 #place{left:20px;top:12px;font-size:76px;font-weight:800;font-style:italic;line-height:1}
@@ -73,7 +79,7 @@ ol li.me{background:#fff;color:var(--night)}
 <canvas id="view" aria-label="Race view"></canvas>
 
 <section class="panel" id="menu">
-  <div><h1>Whiteout Ridge</h1><p>Six trucks, one frozen mountain loop. Stay on the packed trail, drift and jump to charge your boost, and beat the pack home.</p></div>
+  <div><h1>Whiteout Ridge</h1><p>Six trucks, one frozen mountain loop. Stay on the packed trail, drift and jump to charge your boost, and beat the pack home. Watch for snow monsters, and for glowing holes that drop you somewhere else.</p></div>
   <div id="opts" hidden>
     <div class="row">
       <fieldset><legend>Rivals</legend><div class="seg" id="diff"></div></fieldset>
@@ -88,6 +94,7 @@ ol li.me{background:#fff;color:var(--night)}
 </section>
 <div id="load" role="status">Shaping the mountain…</div>
 
+<div id="flash"></div><div class="bars"></div>
 <div id="hud" hidden>
   <div id="place"></div><div id="info"></div>
   <canvas id="map" width="300" height="300"></canvas>
@@ -151,6 +158,11 @@ const jumps=[];
 for(const [i] of tr.map((p,i)=>{let s=0;for(let k=-14;k<=22;k++)s+=Math.abs(tr[wrap(i+k)].c);return[i,s]}).sort((a,b)=>a[1]-b[1]))
   if(i>90&&i<N-90&&jumps.length<6&&lakeE(tr[i].x,tr[i].z)>1.7&&jumps.every(j=>Math.abs(j-i)>150))jumps.push(i);
 for(const j of jumps)for(let k=-11;k<=4;k++)tr[wrap(j+k)].y+=4.4*(k<=0?Math.pow((k+11)/11,1.5):1-k/4);
+
+/* ---------- teleport holes: five pits on calmer stretches of trail, alternating sides ---------- */
+const HR=2.7,holes=[];
+for(let i=150;i<N-80&&holes.length<5;i++){const p=tr[i];if(holes.length&&i-holes[holes.length-1].i<210)continue;
+  if(Math.abs(p.c)<.006&&lakeE(p.x,p.z)>1.8&&jumps.every(j=>Math.abs(j-i)>42)){const lat=holes.length%2?-4:4;holes.push({i,lat,x:p.x+p.lx*lat,z:p.z+p.lz*lat})}}
 
 /* ---------- height grid shared by the mesh and the physics ---------- */
 const HALF=750,CELL=5,G=301,H=new Float32Array(G*G),D2=new Float32Array(G*G).fill(1e9),NI=new Int16Array(G*G),LAT=new Float32Array(G*G);
@@ -367,6 +379,8 @@ landMat.onBeforeCompile=s=>{maps(s);
     q=abs(vec2(q.x*k-q.y*s,q.x*s+q.y*k))-vec2(.55,1.75);float d=length(max(q,0.));ao*=1.-cars[i].w*(1.-smoothstep(0.,1.15,d));}}
   reflectedLight.indirectDiffuse*=mix(vec3(ao),vec3(1.),vec3(0.,.03,.09)*(1.-ao));   // light bounced between snow walls stays blue
   reflectedLight.indirectSpecular*=ao*ao;`)};
+{const was=landMat.onBeforeCompile;landMat.onBeforeCompile=(q,g)=>{was(q,g);q.uniforms.pits={value:holes.map(h=>new T.Vector2(h.x,h.z))};
+  q.fragmentShader=q.fragmentShader.replace('void main() {',`uniform vec2 pits[${holes.length}];\nvoid main() {\n  for(int i=0;i<${holes.length};i++)if(length(vP.xz-pits[i])<${HR.toFixed(2)})discard;   // open ground over the teleport holes`)}}
 const normalAt=(a,b)=>{const g=(i,j)=>H[clamp(i,0,G-1)*G+clamp(j,0,G-1)],x=g(a-1,b)-g(a+1,b),z=g(a,b-1)-g(a,b+1),l=Math.hypot(x,2*CELL,z);return[x/l,2*CELL/l,z/l]};
 const C=50;
 for(let ca=0;ca<6;ca++)for(let cb=0;cb<6;cb++){
@@ -733,6 +747,8 @@ function step(c,dt){
 function think(c,dt){
   const o=c.in,v=Math.max(0,c.vf);let lane=c.lane+Math.sin(time*.23+c.i*2)*1.4;
   for(const e of cars)if(e!==c){let g=e.prog-c.prog;if(g>0&&g*SEG<16&&Math.abs(e.lat-c.lat)<2.8)lane=clamp(c.lat+(c.lat>=e.lat?4:-4),-5.5,5.5)}
+  if(ambush.on&&c!==ambush.c){const g=(ambush.i-c.idx+N)%N;if(g*SEG<80)lane=-ambush.s*4.6}   // give the monster room
+  for(const h of holes){const g=(h.i-c.idx+N)%N;if(g*SEG<65&&Math.abs(h.lat-lane)<4.6)lane=h.lat>0?-2.6:2.6}   // steer round the teleport holes
   const t=tr[wrap(c.idx+Math.round(4+v*.24))],x=t.x+t.lx*lane-c.p.x,z=t.z+t.lz*lane-c.p.z;
   let a=Math.atan2(x,z)-c.yaw;a=Math.atan2(Math.sin(a),Math.cos(a));o.steer=clamp(a*2.8,-1,1);
   let k=0;for(let i=4;i<26;i+=3)k=Math.max(k,Math.abs(tr[wrap(c.idx+i)].c));
@@ -740,7 +756,107 @@ function think(c,dt){
   if(!c.me){const gap=(me.prog-c.prog)*SEG;c.top=c.skill*(1+clamp(gap/500,-.1,.09))}
   c.stuck=v<3?c.stuck+dt:0;if(c.stuck>2.5||c.dist>40){putOn(c,c.idx,0);c.v.set(0,0,0)}
 }
-function bump(){for(let i=0;i<cars.length;i++)for(let j=i+1;j<cars.length;j++){const a=cars[i],b=cars[j],dx=b.p.x-a.p.x,dz=b.p.z-a.p.z,d=Math.hypot(dx,dz);if(d<2.7&&d>.01&&Math.abs(a.p.y-b.p.y)<2){const nx=dx/d,nz=dz/d,o=(2.7-d)/2;a.p.x-=nx*o;a.p.z-=nz*o;b.p.x+=nx*o;b.p.z+=nz*o;const r=(b.v.x-a.v.x)*nx+(b.v.z-a.v.z)*nz;if(r<0){const m=r*.65;a.v.x+=m*nx;a.v.z+=m*nz;b.v.x-=m*nx;b.v.z-=m*nz;if((a.me||b.me)&&r<-3)thud(me,-r)}}}}
+function bump(){for(let i=0;i<cars.length;i++)for(let j=i+1;j<cars.length;j++){const a=cars[i],b=cars[j];if(a.out||b.out||a.fall||b.fall)continue;const dx=b.p.x-a.p.x,dz=b.p.z-a.p.z,d=Math.hypot(dx,dz);if(d<2.7&&d>.01&&Math.abs(a.p.y-b.p.y)<2){const nx=dx/d,nz=dz/d,o=(2.7-d)/2;a.p.x-=nx*o;a.p.z-=nz*o;b.p.x+=nx*o;b.p.z+=nz*o;const r=(b.v.x-a.v.x)*nx+(b.v.z-a.v.z)*nz;if(r<0){const m=r*.65;a.v.x+=m*nx;a.v.z+=m*nz;b.v.x-=m*nx;b.v.z-=m*nz;if((a.me||b.me)&&r<-3)thud(me,-r)}}}}
+
+/* ---------- teleport holes ---------- */
+const pitT={value:0};
+{ const swirl=new T.ShaderMaterial({side:T.DoubleSide,uniforms:{t:pitT},vertexShader:'attribute vec2 q;varying vec2 v;void main(){v=q;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader:NOISE+`varying vec2 v;uniform float t;void main(){float a=v.x*6.2832,d=v.y,w=a*3.+d*9.-t*4.;float s=.5+.5*sin(w+nn(vec2(cos(a),sin(a))*2.+d*3.)*4.),e=pow(s,3.);
+      vec3 c=mix(vec3(.10,.03,.42),vec3(.45,.16,1.5),smoothstep(0.,.45,d))+vec3(.25,1.1,1.9)*e*smoothstep(-.15,.5,d)+vec3(1.2,1.1,2.)*smoothstep(.8,1.,d);gl_FragColor=vec4(c*mix(.16,.75,smoothstep(.1,.9,d)),1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`});
+  const glow=new T.ShaderMaterial({side:T.DoubleSide,transparent:true,depthWrite:false,blending:T.AdditiveBlending,uniforms:{t:pitT},vertexShader:swirl.vertexShader,
+    fragmentShader:NOISE+`varying vec2 v;uniform float t;void main(){float a=v.x*6.2832,f=.55+.45*nn(vec2(cos(a),sin(a))*3.+vec2(0.,v.y*2.-t*1.6));gl_FragColor=vec4(vec3(.30,.10,1.)*f*pow(1.-v.y,2.)*.75,1.);
+      #include <colorspace_fragment>
+    }`});
+  const strip=(rows,S=40)=>{const P=[],Q=[],I=[];rows.forEach((f,j)=>{for(let i=0;i<=S;i++){const a=i/S*Math.PI*2,[r,y]=f(Math.cos(a),Math.sin(a),i);P.push(Math.cos(a)*r,y,Math.sin(a)*r);Q.push(i/S,j/(rows.length-1));if(j&&i<S){const n=(j-1)*(S+1)+i,m=n+S+1;I.push(n,m,n+1,n+1,m,m+1)}}});
+    const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setAttribute('q',new T.Float32BufferAttribute(Q,2));g.setIndex(I);g.computeVertexNormals();return g};
+  const ice=new T.MeshStandardMaterial({color:0x7f8fd8,roughness:.35,envMap,envMapIntensity:.4,emissive:0x4a22e0,emissiveIntensity:1.1,side:T.DoubleSide});
+  for(const h of holes){h.y=height(h.x,h.z);const y=(r,o)=>(c,z,i)=>{const k=r+(r>HR?hash(i%40,h.i)*.20:0);return[k,height(h.x+c*k,h.z+z*k)+o*(r>HR?.7+hash(i%40,h.i+9)*.7:1)]},base=h.y;
+    const g=new T.Group();g.position.set(h.x,0,h.z);
+    const rim=new T.Mesh(strip([y(HR-.10,-.9),y(HR-.06,.05),y(HR+.08,.17),y(HR+.22,.13),y(HR+.50,-.08)]),ice);rim.receiveShadow=true;
+    const pit=new T.Mesh(strip([y(HR-.12,-.12),()=>[HR*.97,base-2],()=>[HR*.8,base-4],()=>[HR*.45,base-5.4],()=>[.01,base-5.8]]),swirl),beam=new T.Mesh(strip([y(HR*.96,0),()=>[HR*1.04,base+2.4],()=>[HR*1.12,base+5]]),glow);
+    beam.renderOrder=2;g.add(rim,pit,beam);scene.add(g)}}
+/* where a hole sends you: usually ahead, sometimes back, never onto a jump, another hole, a bend or past the finish */
+const exitFor=c=>{for(let k=0;k<80;k++){const d=Math.random()<.62?120+Math.random()*300|0:-(90+Math.random()*190|0),i=wrap(c.idx+d);
+    if(c.prog+d>laps*N-90||c.prog+d<5||i<25||i>N-20)continue;let bend=0;for(let j=0;j<16;j+=3)bend=Math.max(bend,Math.abs(tr[wrap(i+j)].c));
+    if(bend<.008&&jumps.every(j=>Math.abs(j-i)>34)&&holes.every(h=>Math.abs(h.i-i)>26)&&lakeE(tr[i].x,tr[i].z)>1.3)return d}return 130};
+function dropIn(c){if(!c.ground||c.out||c.fall||c.done||(c.me&&watch.on))return;
+  for(const h of holes)if((c.p.x-h.x)**2+(c.p.z-h.z)**2<(HR*.86)**2){c.fall={t:0,h,x:c.p.x,z:c.p.z,y:c.p.y,v:Math.abs(c.vf),yaw:c.yaw};c.boosting=false;c.in.thr=0;if(c.me){warp();say('Down the hole!',.6)}return}}
+function falling(c,dt){const f=c.fall;f.t+=dt;const u=Math.min(1,f.t/.5),e=1-(1-u)*(1-u);c.p.x=mix(f.x,f.h.x,e);c.p.z=mix(f.z,f.h.z,e);c.p.y=f.y-u*u*5;c.yaw=f.yaw+u*u*2.4;c.vf=c.slip=0;c.v.set(0,0,0);c.ground=false;
+  F.set(Math.sin(c.yaw),-u*1.1,Math.cos(c.yaw)).normalize();R.set(Math.cos(c.yaw),0,-Math.sin(c.yaw));U.crossVectors(F,R).normalize();M.makeBasis(R,U,F);c.q.setFromRotationMatrix(M);
+  if(u<1)return;
+  const d=exitFor(c),p=c.prog;c.fall=null;putOn(c,c.idx+d,0);c.prog=p+d;const v=clamp(f.v,22,40),q=tr[c.idx];   // shot out of the snow at speed
+  c.v.set(q.tx*v,7.5,q.tz*v);c.vf=v;c.p.y+=.4;c.ground=false;burst(c,24,7,9);
+  if(c.me){camInit=true;lastT=null;off=0;shake=.35;flash();const m=Math.round(Math.abs(d)*SEG/10)*10;say(d>0?`Lucky! ${m} m ahead`:`Unlucky! ${m} m back`,2.2)}}
+
+/* ---------- snow monsters ----------
+   A yeti waits under the snow beside the trail, bursts out as a rival comes by, and swats it away. It never goes for the player.
+   watch: the camera's side of it. While it is on, the game slows down and your truck follows the trail by itself. */
+const watch={on:false,w:0,fov:60,t:0,pos:new V3,look:new V3,rate:1};
+const yeti=(()=>{
+  const W=[0xffffff,0xf1f4fb,0xdde6f4],SK=0x34425c,HN=0x2b2a33,BN=0xe8dcc0,e=new T.Euler,q=new T.Quaternion,up=new V3(0,1,0),n=new V3;
+  const ball=(x,y,z,a,b,c)=>new T.SphereGeometry(1,16,12).scale(a,b,c).translate(x,y,z);
+  const mt=new T.Matrix4,one=new V3(1,1,1),at=new V3,bn=new V3;
+  const fur=(x,y,z,a,b,c,num,len,skip)=>{num=num*3|0;len*=.74;const o=[[ball(x,y,z,a*.97,b*.97,c*.97),W[2]]];for(let i=0;i<num;i++){const h=1-2*(i+.5)/num,t=i*2.39996,k=Math.sqrt(1-h*h);n.set(Math.cos(t)*k,h,Math.sin(t)*k);if(skip&&skip(n))continue;
+      const l=len*(.7+hash(i,num)*.8);at.set(x+n.x*a,y+n.y*b,z+n.z*c);bn.set(n.x/a,n.y/b+.25,n.z/c).normalize();n.multiplyScalar(.50);n.y-=.78;n.x+=(hash(i,3)-.5)*.6;n.z+=(hash(i,5)-.5)*.6;n.normalize();at.addScaledVector(n,l*.34);
+      const f=new T.ConeGeometry(len*.19,l*1.15,3,1,true);f.applyMatrix4(mt.compose(at,q.setFromUnitVectors(up,n),one));const N1=f.attributes.normal;for(let j=0;j<N1.count;j++)N1.setXYZ(j,mix(N1.getX(j),bn.x,.8),mix(N1.getY(j),bn.y,.8),mix(N1.getZ(j),bn.z,.8));o.push([f,W[i*7%5%3]])}return o};
+  const claw=(x,y,z,rx)=>[new T.ConeGeometry(.075,.42,6),HN,x,y,z,rx];
+  const torso=bake([...fur(0,2.75,0,1.12,1.25,.92,330,.62),...fur(0,3.55,.05,1.32,.85,.98,260,.60)]);
+  const head=bake([...fur(0,.15,-.05,.66,.68,.62,170,.42,v=>v.z>.45&&v.y<.55),[ball(0,.10,.36,.47,.42,.30),SK],[ball(0,-.06,.60,.30,.19,.20),0x2a3650],[ball(0,.36,.56,.44,.10,.14),W[1]],[ball(-.10,.0,.79,.05,.04,.04),0x10131c],[ball(.10,.0,.79,.05,.04,.04),0x10131c],
+    ...[1,-1].map(k=>[new T.TubeGeometry(new T.CatmullRomCurve3([[.42*k,.48,.05],[.82*k,.66,.02],[1.02*k,1.0,.12],[.92*k,1.34,.30]].map(v=>new V3(...v))),12,.11,8),HN]),...[1,-1].map(k=>[new T.ConeGeometry(.055,.30,6),BN,.17*k,-.16,.72,Math.PI])]);
+  const jaw=bake([[ball(0,-.10,.30,.33,.13,.34),SK],[ball(0,-.035,.32,.26,.07,.27),0x7a1f2b],...[-.2,-.07,.07,.2].map(x=>[new T.ConeGeometry(.045,.19,5),BN,x,.06,.56-Math.abs(x)*.35]),...fur(0,-.17,.24,.30,.12,.28,46,.34,v=>v.y>.1)]);
+  const arm=bake([...fur(0,-.55,0,.44,.80,.44,130,.46),...fur(0,-1.65,.08,.37,.80,.38,130,.46),[ball(0,-2.50,.14,.36,.34,.30),SK],...[-.22,-.07,.08,.23].map(x=>claw(x,-2.90,.24,Math.PI-.25))]);
+  const leg=bake([...fur(0,-.55,0,.52,.85,.54,120,.46),[ball(0,-1.42,.22,.42,.20,.62),SK],...[-.25,0,.25].map(x=>claw(x,-1.48,.90,1.5))]);
+  const part=(g,x,y,z,to)=>{const m=new T.Mesh(g,vmat),o=new T.Group();m.castShadow=m.receiveShadow=true;o.position.set(x,y,z);o.add(m);to.add(o);return o};
+  const g=new T.Group(),b=new T.Group();g.add(b);const y={g,b};part(torso,0,0,0,b);y.head=part(head,0,4.25,.62,b);y.jaw=part(jaw,0,-.20,.24,y.head);
+  y.arms=[1,-1].map(k=>part(arm,k*1.32,3.85,.1,b));y.legs=[1,-1].map(k=>part(leg,k*.58,1.5,0,g));
+  for(const k of[1,-1]){const m=new T.Mesh(new T.SphereGeometry(.085,10,8),new T.MeshBasicMaterial({color:new T.Color(.6,3.2,4.5)}));m.position.set(k*.19,.22,.64);y.head.add(m);const sp=new T.Sprite(new T.SpriteMaterial({map:glowTex,color:0x58dcff,blending:T.AdditiveBlending,depthWrite:false,opacity:.75}));sp.position.set(k*.19,.22,.72);sp.scale.setScalar(.62);y.head.add(sp)}
+  g.visible=false;scene.add(g);return y})();
+const ambush={on:false,next:14,tries:0,got:0};
+function seekPrey(){   // a rival near the player, with an open bit of roadside ahead of it
+  if(watch.on||me.fall||me.prog<20||me.prog>laps*N-170)return false;
+  const prey=cars.filter(c=>!c.me&&!c.out&&!c.fall&&!c.done&&c.ground&&c.vf>20&&c.prog>10&&c.prog<laps*N-120).map(c=>({c,d:Math.abs(c.prog-me.prog)*SEG+(c===ambush.last?60:0)})).sort((a,b)=>a.d-b.d);
+  for(const {c,d} of prey){if(d>150&&ambush.tries<5)break;
+    const i=wrap(c.idx+Math.round(c.vf*1.65/SEG)),t=tr[i];if(lakeE(t.x,t.z)<1.5||i<14||i>N-14||Math.abs(t.c)>.012||jumps.some(j=>i>j-16&&i<j+34)||holes.some(h=>Math.abs(h.i-i)<9))continue;
+    for(const s of Math.random()<.5?[1,-1]:[-1,1]){const x=t.x+t.lx*s*16,z=t.z+t.lz*s*16;let free=true;for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++)for(const o of solids.get(cellKey(x+a*20,z+b*20))||[])if((o.x-x)**2+(o.z-z)**2<(o.r+2.6)**2)free=false;
+      if(free){Object.assign(ambush,{on:true,c,i,s,x,z,t:0,hit:0,hx:null,hz:null,far:Math.max(20,((i-c.idx+N)%N)*SEG),size:.95+Math.random()*.3,last:c});
+        yeti.g.visible=true;yeti.g.position.set(x,-50,z);roar(.5);if(!calm){const f=tr[wrap(i-7)],l=s*7.6,X=f.x+f.lx*l,Z=f.z+f.lz*l;watch.pos.set(X,height(X,Z)+3.0,Z);watch.look.set(x,height(x,z)+2,z);watch.wide=54;watch.on=true;watch.t=0;document.body.classList.add('watch')}
+        say('Snow monster!',1.6);return true}}}
+  return false}
+function endAmbush(){ambush.on=false;yeti.g.visible=false;stopWatch()}
+function stopWatch(){watch.on=false;document.body.classList.remove('watch')}
+function hunt(dt){
+  if(!ambush.on){if(state==='race'&&(ambush.next-=dt)<=0){if(seekPrey())ambush.tries=0;else{ambush.tries++;ambush.next=1}}return}
+  const A=ambush,c=A.c,t=tr[A.i],g=yeti.g,puff=(k,w)=>{for(let j=0;j<k;j++)emit(j%3?'powder':'chunk',g.position.x+R1()*w,height(g.position.x,g.position.z)+.4,g.position.z+R1()*w,R1()*5,3+Math.random()*7,R1()*5,j%3?1.4+Math.random()*1.4:.14+Math.random()*.24,1+Math.random()*.7)};
+  A.t+=dt;const rise=clamp(A.t/.42,0,1);let sink=0,face,sw=0,ro=0,st=0;
+  if(!A.hit){
+    if(A.t<.45)puff(2,1.6);
+    const left=((A.i-c.idx+N)%N),eta=left>N/2?0:left*SEG/Math.max(c.vf,8),u=smooth(.25,1,1-eta*Math.max(c.vf,8)/A.far),gx=t.x+t.lx*(c.lat+A.s*2.7),gz=t.z+t.lz*(c.lat+A.s*2.7);
+    g.position.x=mix(A.x,gx,u);g.position.z=mix(A.z,gz,u);face=Math.atan2(c.p.x-g.position.x,c.p.z-g.position.z);st=u>.02&&u<.98?1:0;sw=smooth(.5,.12,eta)*-1.1;   // arm drawn back
+    if(Math.hypot(c.p.x-g.position.x,c.p.z-g.position.z)<4.3||eta<=0){A.hit=A.t;smash(c,A.s,t)}
+    else if(A.t>5||c.fall||c.out){A.hit=A.t;A.miss=true}
+  }else{const h=A.t-A.hit;sw=h<.3?mix(-1.1,1.7,smooth(0,.16,h)):1.7*(1-smooth(.3,.7,h));ro=smooth(.45,.8,h)*(1-smooth(2.0,2.3,h));
+    face=Math.atan2(c.p.x-g.position.x,c.p.z-g.position.z);if(ro>0&&!calm)face+=Math.atan2(Math.sin(Math.atan2(watch.pos.x-g.position.x,watch.pos.z-g.position.z)-face),Math.cos(Math.atan2(watch.pos.x-g.position.x,watch.pos.z-g.position.z)-face))*ro;
+    const back=smooth(.4,1.1,h)*3.2;A.hx??=g.position.x;A.hz??=g.position.z;g.position.x=A.hx+t.lx*A.s*back;g.position.z=A.hz+t.lz*A.s*back;st=back>.1&&back<3.1?.6:0;   // steps back off the trail
+    if(h>.5&&!A.roared){A.roared=true;roar(1);if(calm||watch.on)shake=Math.max(shake,.12)}
+    sink=smooth(2.3,3.1,h);if(sink>0&&sink<1)puff(2,1.7);if(h>1.75&&watch.on)stopWatch();if(h>3.15){A.roared=A.miss=false;A.next=24+Math.random()*10;endAmbush();return}}
+  const gy=height(g.position.x,g.position.z);g.position.y=gy-(1-rise*(2-rise))*6-sink*6+(rise<1?Math.sin(rise*3.14)*1.2:0);g.scale.setScalar(A.size);
+  A.face=A.face===undefined||A.t<.05?face:A.face+Math.atan2(Math.sin(face-A.face),Math.cos(face-A.face))*(1-Math.exp(-12*dt));g.rotation.y=A.face;
+  const w=A.t*15,run=st,b=yeti;b.legs[0].rotation.x=Math.sin(w)*.95*run;b.legs[1].rotation.x=-Math.sin(w)*.95*run;b.b.position.y=Math.abs(Math.cos(w))*.28*run;
+  b.b.rotation.set(.30*run+.12-ro*.34,sw*.45*A.s,0);b.head.rotation.set(-.22*run-ro*.38,0,ro*Math.sin(A.t*31)*.05);b.jaw.rotation.x=.16+ro*.72+(sw>0?.3:0);
+  const beat=Math.sin(A.t*19)*.45*ro;b.arms.forEach((a,i)=>{const k=i?-1:1,main=(A.s>0?i===1:i===0)?1:.35;a.rotation.set(-Math.sin(w)*k*.9*run-ro*(1.9+beat*k)-Math.abs(sw)*1.35*main,0,k*(.22+ro*.75)+(sw*main*.9*-A.s))})}
+/* a rival that has been hit tumbles freely, lies there for a moment, then rejoins */
+function smash(c,s,t){const v=Math.max(c.vf,12);c.out={t:0,c:new V3(c.p.x,c.p.y+1.1,c.p.z),w:new V3(t.tx*-s*7.5+t.lx*2.6,1.8*s,t.tz*-s*7.5+t.lz*2.6),rest:0};c.v.set(t.tx*v*.42-t.lx*s*15,11.5,t.tz*v*.42-t.lz*s*15);c.boosting=false;c.ground=false;c.in.thr=c.in.brake=0;
+  burst(c,34,9,9);shake=.45;knock(.9,120);knock(.6,64);ambush.got++;say(`The monster got ${c.name}!`,2.4)}
+const spinQ=new T.Quaternion,ax=new V3;
+function tumble(c,dt){const o=c.out;o.t+=dt;c.v.y-=24*dt;o.c.addScaledVector(c.v,dt);const L=HALF-25;o.c.x=clamp(o.c.x,-L,L);o.c.z=clamp(o.c.z,-L,L);
+  const h=height(o.c.x,o.c.z),l=o.w.length();if(l>.01){ax.copy(o.w).multiplyScalar(1/l);c.q.premultiply(spinQ.setFromAxisAngle(ax,l*dt))}
+  if(o.c.y<h+1.0){o.c.y=h+1.0;const hit=-c.v.y;if(hit>3){burst(c,Math.min(22,6+hit),5,4);if(watch.on)knock(.5,90)}c.v.y=hit>3?hit*.34:0;c.v.x*=.80;c.v.z*=.80;o.w.multiplyScalar(hit>3?.72:Math.exp(-5*dt));if(hit<=3){const f=Math.exp(-3*dt);c.v.x*=f;c.v.z*=f;
+      U.set(0,1,0).applyQuaternion(c.q);o.up??=U.y>.35?1:-1;ax.set(0,o.up,0);spinQ.setFromUnitVectors(U,ax);Q.copy(spinQ).multiply(c.q);c.q.slerp(Q,1-Math.exp(-5*dt))}}   // settles on its wheels or its roof
+  ax.set(0,1.1,0).applyQuaternion(c.q);c.p.copy(o.c).sub(ax);c.gy=h;c.vf=c.slip=0;c.yaw=Math.atan2(c.v.x,c.v.z);locate(c);
+  if(o.t>5.2&&!watch.on&&!(ambush.on&&ambush.c===c)){const p=c.prog;c.out=null;putOn(c,c.idx,c.lane||0);c.prog=p;burst(c,14,4,4)}}
 
 /* ---------- snow spray, snowfall, tyre tracks ---------- */
 /* Every particle has a kind. type: 0 soft cloud, 1 solid lump, 2 glow. g gravity, k air drag, grow size gained over life, up fade-in share */
@@ -841,6 +957,11 @@ function sound(){if(ac){ac.resume();return}try{ac=new(window.AudioContext||webki
   eng={out,lp,g,os,wind:ns(420,.4),skid:ns(1500,.7)}}catch{ac=null}}
 const tone=(f,l,v=.25)=>{if(!ac)return;const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;o.type='triangle';o.frequency.value=f;g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+l);o.connect(g).connect(eng.out);o.start();o.stop(t+l)};
 const knock=(v,f)=>{if(!ac)return;const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(30,t+.2);g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+.25);o.connect(g).connect(eng.out);o.start();o.stop(t+.3)};
+const roar=v=>{if(!ac)return;const t=ac.currentTime,l=v>.8?1.5:.7,f=ac.createBiquadFilter(),g=ac.createGain();f.type='bandpass';f.Q.value=1.1;f.frequency.setValueAtTime(260,t);f.frequency.linearRampToValueAtTime(620,t+l*.3);f.frequency.linearRampToValueAtTime(180,t+l);
+  g.gain.setValueAtTime(.001,t);g.gain.linearRampToValueAtTime(v*1.1,t+.09);g.gain.exponentialRampToValueAtTime(.001,t+l);f.connect(g).connect(eng.out);
+  for(const m of[1,1.47,2.03]){const o=ac.createOscillator(),q=ac.createOscillator(),d=ac.createGain();o.type='sawtooth';o.frequency.setValueAtTime(95*m,t);o.frequency.linearRampToValueAtTime(128*m,t+l*.25);o.frequency.linearRampToValueAtTime(58*m,t+l);q.frequency.value=27;d.gain.value=22*m;q.connect(d).connect(o.frequency);o.connect(f);o.start();q.start();o.stop(t+l);q.stop(t+l)}};
+const warp=()=>{if(!ac)return;const t=ac.currentTime,o=ac.createOscillator(),g=ac.createGain();o.type='sine';o.frequency.setValueAtTime(900,t);o.frequency.exponentialRampToValueAtTime(110,t+.5);o.frequency.exponentialRampToValueAtTime(1300,t+.85);g.gain.setValueAtTime(.3,t);g.gain.exponentialRampToValueAtTime(.001,t+1);o.connect(g).connect(eng.out);o.start();o.stop(t+1)};
+const flash=()=>{const f=$('flash');f.style.transition='none';f.style.opacity=calm?.4:.9;f.offsetWidth;f.style.transition='opacity .6s';f.style.opacity=0};
 function hum(on){if(!ac)return;const t=ac.currentTime,v=Math.abs(me.vf),set=(p,x)=>p.setTargetAtTime(x,t,.06);if(!on){set(eng.g.gain,0);set(eng.wind.gain,0);set(eng.skid.gain,0);return}
   const g=Math.min(4,Math.floor(v/9.5)),r=(v-g*9.5)/9.5,thr=me.in.thr||0,f=46+Math.min(r,1.3)*(g?42:58)+g*7+(me.ground?0:22)+(me.boosting?14:0);
   eng.os.forEach(([o,m])=>set(o.frequency,f*m));set(eng.lp.frequency,350+thr*650+v*12);set(eng.g.gain,.13+thr*.12);set(eng.wind.gain,v*.0045+(me.boosting?.12:0));set(eng.skid.gain,me.ground?Math.min(.22,Math.abs(me.slip)*.013+(1-me.road)*v*.004):0)}
@@ -876,10 +997,10 @@ function read(){const o=me.in,k=keys,p=[...(navigator.getGamepads?.()||[])].find
 let state='menu',time=0,clock=0,count=0,shake=0,view=0,laps=store.get('laps',2),diff=store.get('diff',1),paint=store.get('paint',0),msgT=0,wrong=0,lapStart=0,bestLap=0,lastLap=0,off=0,order=[...cars];
 const fmt=t=>Math.floor(t/60)+':'+(t%60).toFixed(2).padStart(5,'0');
 const say=(m,t=1.5)=>{$('sub').textContent=m;msgT=t};
-const reset=()=>{putOn(me,me.idx,0);off=0;lastT=null};
+const reset=()=>{if(me.fall||watch.on)return;putOn(me,me.idx,0);off=0;lastT=null};
 const mute=()=>{muted=!muted;store.set('muted',muted);$('mute').textContent=muted?'Sound off':'Sound on';if(eng)eng.out.gain.value=muted?0:.7};
 $('mute').textContent=muted?'Sound off':'Sound on';
-function grid(){cars.forEach((c,i)=>{const slot=c.me?5:i-1;c.prog=0;putOn(c,-5-slot*3,slot%2?3.2:-3.2);c.prog=-5-slot*3;c.lap=0;c.done=0;c.auto=!c.me;c.fuel=.4;c.lane=[0,2,-2.5,3.2,-1,1][i];c.skill=[36,39.2,41.6][diff]*(1.012-i*.012);c.top=43;c.in={steer:0,thr:0,brake:0};c.boosting=false});tp.fill(0);tg.attributes.position.needsUpdate=true;lastT=null}
+function grid(){cars.forEach((c,i)=>{const slot=c.me?5:i-1;c.prog=0;putOn(c,-5-slot*3,slot%2?3.2:-3.2);c.prog=-5-slot*3;c.lap=0;c.done=0;c.auto=!c.me;c.fuel=.4;c.lane=[0,2,-2.5,3.2,-1,1][i];c.skill=[36,39.2,41.6][diff]*(1.012-i*.012);c.top=43;c.in={steer:0,thr:0,brake:0};c.boosting=false;c.out=c.fall=null});endAmbush();watch.w=0;Object.assign(ambush,{next:14,tries:0,got:0,last:null,roared:false,miss:false});tp.fill(0);tg.attributes.position.needsUpdate=true;lastT=null}
 function begin(){document.activeElement?.blur();sound();grid();state='count';count=3.8;clock=0;lapStart=0;bestLap=0;wrong=off=0;msgT=0;$('sub').textContent='';$('menu').hidden=$('over').hidden=true;$('hud').hidden=$('tools').hidden=false;$('touch').hidden=!TOUCH;$('pause').hidden=false;camInit=true}
 function menu(){state='menu';grid();$('menu').hidden=false;$('over').hidden=$('hud').hidden=$('tools').hidden=$('touch').hidden=true;hum(false);
   const b=store.get('best',{});const l=[1,2,3].filter(n=>b[n]).map(n=>`${n} lap${n>1?'s':''} ${fmt(b[n])}`);$('best').textContent=l.length?'Your best: '+l.join(', '):''}
@@ -909,6 +1030,7 @@ function hud(dt){
   $('info').textContent=`Lap ${clamp(Math.floor(me.prog/N)+1,1,laps)} of ${laps}   ${fmt(me.done||clock)}`;
   $('kmh').textContent=Math.round(Math.abs(me.vf)*3.6);
   mc.clearRect(0,0,300,300);mc.fillStyle='#8fd3f0d0';mc.beginPath();mc.ellipse(mx(LAKE.x),mz(LAKE.z),LAKE.a*.25,LAKE.b*.25,Math.atan2(-LAKE.s,LAKE.c),0,7);mc.fill();mc.lineJoin='round';mc.strokeStyle='#16233fb0';mc.lineWidth=14;mc.stroke(route);mc.strokeStyle='#fff';mc.lineWidth=6;mc.stroke(route);
+  for(const h of holes){mc.beginPath();mc.arc(mx(h.x),mz(h.z),7,0,7);mc.fillStyle='#7b4dff';mc.fill();mc.lineWidth=2;mc.strokeStyle='#d9ccff';mc.stroke()}
   for(let i=5;i>=0;i--){const c=cars[i];mc.beginPath();mc.arc(mx(c.p.x),mz(c.p.z),c.me?12:8,0,7);mc.fillStyle='#'+c.col.toString(16).padStart(6,'0');mc.fill();mc.lineWidth=c.me?5:3;mc.strokeStyle=c.me?'#fff':'#16233f';mc.stroke()}}
 
 /* ---------- volumetric light ----------
@@ -1011,6 +1133,14 @@ function camera(dt){
     ct.set(me.p.x+s*7,mix(cp.y-up,me.p.y,.6)+1.5,me.p.z+k*7);cam.lookAt(ct)}
   if(!calm&&shake>.01){cam.position.x+=(Math.random()-.5)*shake;cam.position.y+=(Math.random()-.5)*shake}shake*=Math.exp(-6*dt);
   const fov=(innerWidth<innerHeight?74:60)+(calm?0:sp*.26+(me.boosting?7:0));cam.fov+=(fov-cam.fov)*(camInit?1:1-Math.exp(-4*dt));cam.updateProjectionMatrix();camInit=false}
+/* swing from the chase view to the monster and back */
+const wq=new T.Quaternion,wm=new T.Matrix4,UP=new V3(0,1,0);
+function watchCam(dt){const v=watch;if(v.on)v.t+=dt;v.w=clamp(v.w+(v.on?dt/.75:-dt/.6),0,1);if(camInit||me.fall&&!v.on)v.w=0;v.fov=cam.fov;if(v.w<=0)return;
+  if(ambush.on){const c=ambush.c.p,y=yeti.g.position,h=ambush.hit?ambush.t-ambush.hit:0,k=ambush.hit?mix(.5,.45,smooth(.35,.9,h)):0;tmp.set(mix(y.x,c.x,k),mix(y.y+2.6,c.y+1.2,k),mix(y.z,c.z,k));v.look.lerp(tmp,1-Math.exp(-7*dt));
+    F.subVectors(y,v.pos).normalize();R.subVectors(c,v.pos).normalize();const need=Math.acos(clamp(F.dot(R),-1,1))+.42;v.wide=mix(v.wide||54,clamp(Math.atan(Math.tan(Math.min(need,2.4)/2)/cam.aspect)*114.6,46,innerWidth<innerHeight?88:74),1-Math.exp(-5*dt))}   // zoom so both the monster and its prey fit
+  const e=v.w*v.w*(3-2*v.w),s=shake*.5;wq.setFromRotationMatrix(wm.lookAt(v.pos,v.look,UP));cam.position.lerp(v.pos,e);cam.position.y=Math.max(cam.position.y,height(cam.position.x,cam.position.z)+1.3);cam.quaternion.slerp(wq,e);if(s>.01&&e>.5){cam.position.x+=R1()*s;cam.position.y+=R1()*s}
+  cam.fov=mix(cam.fov,v.wide||54,e);cam.updateProjectionMatrix()}
+const pace=()=>{if(!watch.on)return 1;const h=ambush.t-ambush.hit;return!ambush.hit?.8:h<.4?.32:.85};   // slow motion around the hit
 function pose(c,dt){carAO.value[c.i].set(c.p.x,c.p.z,c.yaw,.88*(1-smooth(0,2.2,c.p.y-c.gy)));c.g.position.copy(c.p);c.g.quaternion.copy(c.q);c.b.position.y=c.bob+.05;c.b.rotation.z=clamp(c.slip*.011+c.yr*c.vf*.0018,-.13,.13);c.b.rotation.x=clamp(-(c.vf-(c.pv??c.vf))/Math.max(dt,.004)*.0022,-.05,.06);c.pv=mix(c.pv??c.vf,c.vf,.5);
   c.spin=(c.spin||0)+c.vf*dt/.56;c.wh.forEach((h,i)=>{h.children[0].rotation.x=c.spin;h.rotation.y=i<2?c.steer*.45:0;h.position.y=.55-(c.ground?0:.13)});const o=c.in.brake?1:.45;c.tail[0].material.opacity=c.tail[1].material.opacity=o}
 let keepMirror=false,px=Math.min(devicePixelRatio||1,2),W=0,HH=0,slow=0;
@@ -1021,7 +1151,7 @@ function sim(dt){
   if(state==='count'){const a=Math.ceil(count);count-=dt;const b=Math.ceil(count);if(b!==a&&b>0&&b<=3)tone(440,.25);$('msg').textContent=count>3?'':b>0?b:'Go';if(count<=0){state='race';tone(880,.5);msgGo=1}return}
   if(state!=='race'&&state!=='end')return;
   clock+=dt;
-  for(const c of cars){if(c.auto)think(c,dt);else read();step(c,dt)}bump();
+  for(const c of cars){if(c.out){tumble(c,dt);continue}if(c.fall){falling(c,dt);continue}if(c.auto||c.me&&watch.on)think(c,dt);else read();step(c,dt);dropIn(c)}bump();hunt(dt);
   for(const c of cars)if(!c.done&&c.prog>=laps*N)c.done=clock;
   order=[...cars].sort((a,b)=>(a.done||1e9)-(b.done||1e9)||b.prog-a.prog);
   if(state==='race'){
@@ -1035,18 +1165,18 @@ function frame(t){
   requestAnimationFrame(frame);let dt=Math.min((t-prev)/1000,.1);prev=t;if(dt<=0)return;
   if(state!=='menu'&&state!=='pause'){slow=slow*.97+dt*.03;if(slow>.026&&(px>.7||fx.ok)){if(px>.7){px=Math.max(.7,px*.85);size()}else if(!keepMirror){if(vol.ok)vol.ok=false;else if(fx.blur)fx.blur=false;else if(mirror.ok)mirror.ok=false;else fx.ok=false}slow=.012}}   // last resorts: drop the light shafts, the motion blur, the mirror, then the whole final step
   if(innerWidth!==W||innerHeight!==HH)size();
-  if(state!=='pause'){const n=Math.ceil(dt/.0112);for(let i=0;i<n;i++)sim(dt/n);
+  if(state!=='pause'){const rt=dt;dt*=pace();const n=Math.ceil(dt/.0112);for(let i=0;i<n;i++)sim(dt/n);
     if(state==='menu')time+=dt*0;
     if(msgGo>0&&(msgGo-=dt)<=0)$('msg').textContent='';if(msgT>0&&(msgT-=dt)<=0)$('sub').textContent='';
-    for(const c of cars)pose(c,dt);if(state==='race'||state==='end')track();spray(dt);camera(dt);turnWheel(dt);fallMat.uniforms.t.value=time;
+    for(const c of cars)pose(c,dt);if(state==='race'||state==='end')track();spray(dt);dt=rt;if(watch.w>0)cam.fov=watch.fov;camera(dt);watchCam(dt);turnWheel(dt);pitT.value=time;fallMat.uniforms.t.value=time;
     if(state==='race'||state==='end'||state==='count')hum(true),hud(dt)}
   fallMat.uniforms.c.value.copy(cam.position);sky.position.copy(cam.position);
   // move the shadow frame in whole texels, measured across the sun's own axes, so edges stay still while driving
-  tmp.set(me.p.x+Math.sin(cyaw)*38,me.p.y,me.p.z+Math.cos(cyaw)*38);const tx=SHW/2048,sr=tmp.dot(SR),su=tmp.dot(SU);
+  if(watch.w>.5)tmp.copy(watch.look);else tmp.set(me.p.x+Math.sin(cyaw)*38,me.p.y,me.p.z+Math.cos(cyaw)*38);const tx=SHW/2048,sr=tmp.dot(SR),su=tmp.dot(SU);
   sun.target.position.copy(tmp).addScaledVector(SR,Math.round(sr/tx)*tx-sr).addScaledVector(SU,Math.round(su/tx)*tx-su);sun.position.copy(sun.target.position).addScaledVector(SUN,230);
   forest.update(cam.position,time);if(drawn)reflect();draw(dt);if(!drawn){drawn=true;reflect(true)}}
 menu();$('load').remove();$('opts').hidden=false;
-self.game={tick(d){sim(d);for(const c of cars)pose(c,d);track();spray(d);camera(d)},cam,forest,vol,fx,mirror,lakeE,LV,height,tr,pv,get trees(){return[...solids.values()].flat().filter(t=>t.tree)},set keepMirror(v){keepMirror=v;mirror.ok=true},cars,sim,jumps,LEN,get state(){return state},get clock(){return clock}};
+self.game={watch,ambush,yeti,holes,watchCam,falling,tick(d){sim(d);for(const c of cars)pose(c,d);track();spray(d);camera(d)},cam,forest,vol,fx,mirror,lakeE,LV,height,tr,pv,get trees(){return[...solids.values()].flat().filter(t=>t.tree)},set keepMirror(v){keepMirror=v;mirror.ok=true},cars,sim,jumps,LEN,get state(){return state},get clock(){return clock}};
 requestAnimationFrame(t=>{prev=t;frame(t+1)});
 }
 requestAnimationFrame(()=>setTimeout(async()=>{
